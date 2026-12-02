@@ -44,7 +44,7 @@ template <typename E> consteval std::string_view enum_names_packed() {
 }
 
 template <typename E> consteval auto enum_values() {
-    constexpr auto infos =
+    static constexpr auto infos =
         std::define_static_array(std::meta::enumerators_of(^^E));
     std::array<std::underlying_type_t<E>, infos.size()> out{};
     std::size_t i = 0;
@@ -146,7 +146,7 @@ template <typename Fn> void field_row(const std::string &_label, Fn &&_widget) {
 
 template <typename T> void draw_members(T &_object) {
     if constexpr (std::meta::is_class_type(^^T)) {
-        constexpr auto bases = std::define_static_array(
+        static constexpr auto bases = std::define_static_array(
             std::meta::bases_of(^^T, std::meta::access_context::unchecked()));
         template for (constexpr std::meta::info base : bases) {
             constexpr std::meta::info bt =
@@ -157,7 +157,7 @@ template <typename T> void draw_members(T &_object) {
             }
         }
 
-        constexpr auto fields =
+        static constexpr auto fields =
             std::define_static_array(std::meta::nonstatic_data_members_of(
                 ^^T, std::meta::access_context::unchecked()));
         template for (constexpr std::meta::info field : fields) {

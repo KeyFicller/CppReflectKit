@@ -45,7 +45,7 @@ template <typename T> void encode(std::string &_out, const T &_value) {
             encode(_out, element);
         }
     } else if constexpr (std::is_class_v<T>) {
-        constexpr auto members =
+        static constexpr auto members =
             std::define_static_array(std::meta::nonstatic_data_members_of(
                 ^^T, std::meta::access_context::unchecked()));
         template for (constexpr std::meta::info member : members) {
@@ -103,7 +103,7 @@ void decode(std::string_view _in, std::size_t &_offset, T &_out) {
             }
         }
     } else if constexpr (std::is_class_v<T>) {
-        constexpr auto members =
+        static constexpr auto members =
             std::define_static_array(std::meta::nonstatic_data_members_of(
                 ^^T, std::meta::access_context::unchecked()));
         template for (constexpr std::meta::info member : members) {

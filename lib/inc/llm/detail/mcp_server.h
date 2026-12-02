@@ -338,7 +338,7 @@ void Server<Derived>::register_member(Self *_self) {
 
 template <class Derived> void Server<Derived>::register_members() {
     auto *self = static_cast<Derived *>(this);
-    constexpr auto members = std::define_static_array(std::meta::members_of(
+    static constexpr auto members = std::define_static_array(std::meta::members_of(
         ^^Derived, std::meta::access_context::unchecked()));
     template for (constexpr auto member : members) {
         register_member<member>(self);

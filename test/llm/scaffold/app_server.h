@@ -170,6 +170,8 @@ struct Confirmation {
 
 class CppReflectServer : public mcp::Server<CppReflectServer> {
 public:
+    CppReflectServer();
+
     // A tool: the parameters become a JSON Schema, and the call decodes them.
     [[= mcp::tool{.read_only = true, .open_world = false}]][[= js::doc{
         .text = js::str("Searches the repository's own documentation.")}]][

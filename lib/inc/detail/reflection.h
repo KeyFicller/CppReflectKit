@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__cpp_impl_reflection)
+#error "CppReflectKit requires GCC 16+ with -std=c++26 -freflection."
+#endif
+
 #include <algorithm>
 #include <cstddef>
 #include <meta>
