@@ -1,8 +1,8 @@
 # CppReflectKit
 
 Header-only libraries for WG21 [P2996](https://wg21.link/p2996) (`std::meta`),
-built with the experimental
-[clang-p2996](https://github.com/bloomberg/clang-p2996/tree/p2996).
+built with [clang-p2996](https://github.com/bloomberg/clang-p2996/tree/p2996)
+or GCC 16+.
 
 Reflection here is the mechanism four layers are built on. Each reads a type's
 shape at compile time and derives a surface from it, so the surface cannot drift
@@ -295,19 +295,63 @@ template <> struct Control<Vec2> {                   // a leaf, not a nested gro
 
 ## Build
 
-- Build a full `clang-p2996` install and point the build at it — the prefix must
-  contain `bin/clang++`, the reflective `include/c++/v1/meta` header and
-  `lib/libc++.dylib`. It is found in this order: `-DCPPREF_LLVM_ROOT=`, the
-  `CPPREF_LLVM_ROOT` environment variable, the prefix of the compiler in use, a
-  `clang++` on `PATH`. To pin a machine-specific prefix, copy
-  `CMakeUserPresets.json.example` to the gitignored `CMakeUserPresets.json` and
-  fill in `CPPREF_LLVM_ROOT`, then use `cmake --preset local`.
-- Execute below command to generate executable.
+Run the commands from the repository root. Use Ninja, Git, and a recent CMake
+with `cxx_std_26` support for your compiler. [CI](.github/workflows/ci.yml) uses
+CMake 4.4 or newer in the 4.x series and checks both clang-p2996 and GCC 16.2
+on Linux.
+
+The first configure fetches C++ dependencies as needed. On Linux, install
+`pkg-config` and the X11, Wayland, and OpenGL development packages listed in the
+CI workflow. On macOS, use Xcode or its Command Line Tools for the SDK and
+system compiler.
+
+### clang-p2996 (default)
+
+Install the fork's `clang` and `clang++` together with its matching libc++.
+Set `CPPREF_LLVM_ROOT` to the install prefix containing `bin/clang++` and
+`include/c++/v1/meta`.
 
 ```sh
-cmake --preset local          # or "default", when CPPREF_LLVM_ROOT is already exported
-cmake --build --preset local
+cmake --preset default -DCPPREF_LLVM_ROOT=/path/to/llvm-p2996
+cmake --build --preset default
+ctest --preset default
 ```
+
+The `default` preset builds into `build/`. To save the toolchain path locally,
+copy `CMakeUserPresets.json.example` to `CMakeUserPresets.json`, fill in
+`CPPREF_LLVM_ROOT`, and use the `local` preset for configure, build, and test.
+The preset supplies the path during configure.
+
+### GCC 16+
+
+Select GNU C++ at configure time. Keep its build tree separate from the Clang
+build so CMake can cache each toolchain independently.
+
+On Linux, use the paths or executable names for your GCC 16 installation. The
+official GCC container used by CI provides `gcc` and `g++`.
+
+```sh
+cmake -S . -B build/gcc -G Ninja \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+```
+
+On macOS with Homebrew GCC 16, use `g++-16` for C++ and Apple Clang for GLFW's
+Cocoa sources.
+
+```sh
+cmake -S . -B build/gcc -G Ninja \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=g++-16
+```
+
+After either GCC configure command, build and run the C++ tests.
+
+```sh
+cmake --build build/gcc
+ctest --test-dir build/gcc --output-on-failure
+```
+
+Both builds compile the `ui_reflection` demo. To open the interactive window,
+run `./ui_reflection` from the selected build directory on a desktop.
 
 ## Consume from another project
 
@@ -329,15 +373,19 @@ target_link_libraries(app PRIVATE cppreflect::json)   # also brings nlohmann/jso
 | `cppreflect::undo` | — |
 | `cppreflect::ui` | Dear ImGui |
 | `cppreflect::json` | nlohmann/json |
-| `cppreflect::mcp` | `cppreflect::json`, cpp-httplib, cppcodec |
+| `cppreflect::mcp` | `cppreflect::json`, cpp-httplib, cppcodec, standalone Asio |
 
-Each target carries `lib/inc`, `-freflection-latest`, C++26 and the compiler's
-SDK / libc++ paths, so nothing is configured twice; the consumer only has to
-build with `clang-p2996` itself. `nlohmann/json` and Dear ImGui are taken from
-`find_package` first and fetched only when missing; `cpp-httplib` and `cppcodec`,
-which only `mcp` needs, have no `find_package` path and are fetched. An import
-builds none of this project's tests. A slimmer import turns the optional halves
-off:
+The parent project selects its compiler before importing CppReflectKit. Each
+target supplies the include path, C++26, and the appropriate reflection flag
+(`-freflection-latest` for clang-p2996 or `-freflection` for GCC). On macOS the
+targets also supply the SDK path and the matching libc++ path for clang-p2996.
+
+CMake looks for `nlohmann/json` and Dear ImGui via `find_package` before fetching
+them. For MCP, it fetches cpp-httplib and cppcodec if the parent project has
+not already provided their targets, and looks for standalone Asio headers
+before fetching them. Tests are off by default for imports.
+
+To import only `cppreflect::undo`, turn off the optional libraries.
 
 ```sh
 cmake -DCPPREF_WITH_UI=OFF -DCPPREF_WITH_LLM=OFF ...   # then only cppreflect::undo exists

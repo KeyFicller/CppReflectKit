@@ -112,7 +112,7 @@ template <typename T> nlohmann::json flat_schema() {
     using nlohmann::json;
     json properties = json::object();
     json required = json::array();
-    constexpr auto members =
+    static constexpr auto members =
         std::define_static_array(std::meta::nonstatic_data_members_of(
             ^^T, std::meta::access_context::unchecked()));
     template for (constexpr std::meta::info member : members) {

@@ -41,7 +41,7 @@ consteval auto annotation_value() {
         annotation);
 }
 
-template <std::meta::info E> consteval std::string annotation_label() {
+template <std::meta::info E> constexpr std::string annotation_label() {
     if constexpr (has_annotation<^^label, E>()) {
         constexpr auto cfg = annotation_value<^^label, E>();
         return std::string(cfg.text.data);
@@ -50,11 +50,11 @@ template <std::meta::info E> consteval std::string annotation_label() {
     }
 }
 
-template <std::meta::info Field> consteval std::string field_label() {
+template <std::meta::info Field> constexpr std::string field_label() {
     if constexpr (has_annotation<^^label, Field>()) {
         return annotation_label<Field>();
     } else {
-        constexpr auto name = std::meta::display_string_of(Field);
+        constexpr auto name = std::meta::identifier_of(Field);
         return std::string(name.data(), name.size());
     }
 }

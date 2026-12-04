@@ -100,7 +100,7 @@ enum class role { user, assistant };
  * @brief A prompt message holds one content block.
  */
 struct message {
-    role role;
+    mcp::role role;
     std::variant<text, image> block;
 };
 
@@ -362,9 +362,9 @@ nlohmann::json invoke_resource_entry(void *_self, const nlohmann::json &_args) {
     static_assert(std::is_same_v<R, std::string> || std::is_same_v<R, blob>,
                   "mcp resource must return std::string or mcp::blob");
     if constexpr (std::is_same_v<R, std::string>) {
-        return nlohmann::json{
-            {"text", js::invoke_member_with_json<Fn>(
-                         *static_cast<Self *>(_self), _args)}};
+        auto text =
+            js::invoke_member_with_json<Fn>(*static_cast<Self *>(_self), _args);
+        return nlohmann::json{{"text", std::move(text)}};
     } else {
         const blob payload =
             js::invoke_member_with_json<Fn>(*static_cast<Self *>(_self), _args);

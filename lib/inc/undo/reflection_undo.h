@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <meta>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "../detail/reflection.h"
 #include "detail/undo_session.h"
 #include "detail/undo_value_codec.h"
 
@@ -34,7 +34,7 @@ private:
 
 template <typename T>
 consteval std::size_t member_index(std::meta::info target) {
-    constexpr auto fields =
+    static constexpr auto fields =
         std::define_static_array(std::meta::nonstatic_data_members_of(
             ^^T, std::meta::access_context::unchecked()));
     std::size_t index = 0;
@@ -115,7 +115,7 @@ private:
 
     void apply_payload(std::string_view _payload) override {
         auto &self = static_cast<Derived &>(*this);
-        constexpr auto fields =
+        static constexpr auto fields =
             std::define_static_array(std::meta::nonstatic_data_members_of(
                 ^^Derived, std::meta::access_context::unchecked()));
 
@@ -164,7 +164,7 @@ private:
 
     std::string build_after_payload() {
         auto &self = static_cast<Derived &>(*this);
-        constexpr auto fields =
+        static constexpr auto fields =
             std::define_static_array(std::meta::nonstatic_data_members_of(
                 ^^Derived, std::meta::access_context::unchecked()));
 

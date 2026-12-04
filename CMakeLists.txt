@@ -4,8 +4,8 @@ cmake_minimum_required(VERSION 3.20)
 # This repository is two things at once:
 #
 #   * the test project for the reflection layers, when it is the top-level
-#     build -- it then owns the toolchain (clang-p2996), fetches every
-#     dependency and registers the ctest targets;
+#     build -- it defaults to clang-p2996, fetches every dependency and
+#     registers the ctest targets;
 #   * a set of importable, header-only libraries, when another project pulls
 #     it in with FetchContent / add_subdirectory -- it then defines only the
 #     library targets and leaves the consumer's compiler, dependencies and
@@ -25,72 +25,56 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# The clang-p2996 (P2996 static reflection) install. Resolved once, before
-# project(), because a top-level build picks its compiler here. Precedence:
-#
-#   1. -DCPPREF_LLVM_ROOT=/path     explicit, always wins
-#   2. $CPPREF_LLVM_ROOT            environment
-#   3. the prefix of the C++ compiler already in use (<prefix>/bin/clang++)
-#   4. a clang++ / clang++-reflect on PATH
-#
-# An install qualifies when it ships the reflective libc++ header, the one
-# artifact a plain clang build does not have:
-#   <CPPREF_LLVM_ROOT>/bin/clang++          compiler; the driver finds libc++ itself
-#   <CPPREF_LLVM_ROOT>/include/c++/v1/meta  reflective libc++ headers
-#   <CPPREF_LLVM_ROOT>/lib/libc++.dylib     matching runtime (rpath below)
-# An importer keeps its own compiler; the library targets carry the rest.
+# Use clang-p2996 by default. A compiler selected through CMake or a parent
+# project takes precedence over the default LLVM installation.
 # ---------------------------------------------------------------------------
+function(_cppref_check_clang_root prefix)
+  if(NOT EXISTS "${prefix}/include/c++/v1/meta")
+    message(FATAL_ERROR
+      "No reflective libc++ under ${prefix}. "
+      "Use clang-p2996 and set CPPREF_LLVM_ROOT to its install prefix.")
+  endif()
+endfunction()
+
 if(NOT CPPREF_LLVM_ROOT AND DEFINED ENV{CPPREF_LLVM_ROOT})
   set(CPPREF_LLVM_ROOT "$ENV{CPPREF_LLVM_ROOT}")
 endif()
 
-if(NOT CPPREF_LLVM_ROOT AND CMAKE_CXX_COMPILER)
-  get_filename_component(_cppref_prefix "${CMAKE_CXX_COMPILER}" DIRECTORY)
-  get_filename_component(_cppref_prefix "${_cppref_prefix}" DIRECTORY)
-  set(CPPREF_LLVM_ROOT "${_cppref_prefix}")
-endif()
-
-if(NOT CPPREF_LLVM_ROOT)
-  find_program(CPPREF_CLANGXX NAMES clang++-reflect clang++)
-  if(CPPREF_CLANGXX)
-    get_filename_component(_cppref_prefix "${CPPREF_CLANGXX}" DIRECTORY)
-    get_filename_component(_cppref_prefix "${_cppref_prefix}" DIRECTORY)
-    set(CPPREF_LLVM_ROOT "${_cppref_prefix}")
+if(CPPREF_IS_TOP_LEVEL AND NOT CMAKE_CXX_COMPILER AND NOT CMAKE_TOOLCHAIN_FILE
+   AND (CPPREF_LLVM_ROOT OR "$ENV{CXX}" STREQUAL ""))
+  if(NOT CPPREF_LLVM_ROOT)
+    find_program(CPPREF_CLANGXX NAMES clang++-reflect clang++ REQUIRED)
+    get_filename_component(_cppref_bin "${CPPREF_CLANGXX}" DIRECTORY)
+    get_filename_component(CPPREF_LLVM_ROOT "${_cppref_bin}" DIRECTORY)
   endif()
-endif()
-
-if(NOT CPPREF_LLVM_ROOT)
-  message(FATAL_ERROR
-    "clang-p2996 was not found. Build the fork's clang + libc++, then point at the "
-    "install with -DCPPREF_LLVM_ROOT=/path, set the CPPREF_LLVM_ROOT environment "
-    "variable, or put its clang++ on PATH.")
-endif()
-
-if(NOT EXISTS "${CPPREF_LLVM_ROOT}/include/c++/v1/meta")
-  if(DEFINED CMAKE_CXX_COMPILER)
-    set(_cppref_hint "\nCompiler in use: ${CMAKE_CXX_COMPILER}")
-  else()
-    set(_cppref_hint "")
+  _cppref_check_clang_root("${CPPREF_LLVM_ROOT}")
+  set(CMAKE_CXX_COMPILER "${CPPREF_LLVM_ROOT}/bin/clang++")
+  if(NOT CMAKE_C_COMPILER)
+    set(CMAKE_C_COMPILER "${CPPREF_LLVM_ROOT}/bin/clang")
   endif()
-  message(FATAL_ERROR
-    "No reflective libc++ under ${CPPREF_LLVM_ROOT}\n"
-    "Expected ${CPPREF_LLVM_ROOT}/include/c++/v1/meta. CPPREF_LLVM_ROOT must name a "
-    "clang-p2996 install built with libc++, since a plain clang install has no "
-    "<meta>; set it explicitly when the compiler is reached through a symlink or a "
-    "wrapper script.${_cppref_hint}")
-endif()
-
-set(CPPREF_LLVM_ROOT "${CPPREF_LLVM_ROOT}" CACHE PATH "clang-p2996 install prefix" FORCE)
-
-if(CPPREF_IS_TOP_LEVEL)
-  if(NOT EXISTS "${CPPREF_LLVM_ROOT}/bin/clang++")
-    message(FATAL_ERROR "clang++ not found: ${CPPREF_LLVM_ROOT}/bin/clang++")
-  endif()
-  set(CMAKE_CXX_COMPILER "${CPPREF_LLVM_ROOT}/bin/clang++" CACHE FILEPATH "" FORCE)
-  set(CMAKE_C_COMPILER "${CPPREF_LLVM_ROOT}/bin/clang" CACHE FILEPATH "" FORCE)
 endif()
 
 project(CppReflectKit LANGUAGES C CXX)
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16)
+    message(FATAL_ERROR "CppReflectKit requires GCC 16 or newer for C++26 reflection.")
+  endif()
+  set(_cppref_reflection_flag -freflection)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  if(NOT CPPREF_LLVM_ROOT)
+    get_filename_component(_cppref_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_filename_component(CPPREF_LLVM_ROOT "${_cppref_bin}" DIRECTORY)
+  endif()
+  _cppref_check_clang_root("${CPPREF_LLVM_ROOT}")
+  set(CPPREF_LLVM_ROOT "${CPPREF_LLVM_ROOT}" CACHE PATH "clang-p2996 install prefix")
+  set(_cppref_reflection_flag -freflection-latest)
+  if(EXISTS "${CPPREF_LLVM_ROOT}/lib/libc++.dylib")
+    set(_cppref_libcxx_dir "${CPPREF_LLVM_ROOT}/lib")
+  endif()
+else()
+  message(FATAL_ERROR "CppReflectKit requires clang-p2996 or GCC 16+ for C++26 reflection.")
+endif()
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -129,7 +113,9 @@ if(CPPREF_IS_TOP_LEVEL)
   if(CPPREF_SDKROOT)
     add_compile_options(-isysroot "${CPPREF_SDKROOT}")
     add_link_options(-isysroot "${CPPREF_SDKROOT}")
-    add_link_options(-L "${CPPREF_LLVM_ROOT}/lib" "-Wl,-rpath,${CPPREF_LLVM_ROOT}/lib")
+    if(_cppref_libcxx_dir)
+      add_link_options(-L "${_cppref_libcxx_dir}" "-Wl,-rpath,${_cppref_libcxx_dir}")
+    endif()
   endif()
 endif()
 
@@ -162,10 +148,9 @@ add_library(cppreflect_common INTERFACE)
 add_library(cppreflect::common ALIAS cppreflect_common)
 target_include_directories(cppreflect_common INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/lib/inc")
-# <meta>, ^^ and [: :] are only reachable behind the fork's flag, so the target
-# carries it. cxx_std_26 comes from CMake where known; otherwise set it here.
+# Enable reflection for each C++ translation unit that consumes the headers.
 target_compile_options(cppreflect_common INTERFACE
-    $<$<COMPILE_LANGUAGE:CXX>:-freflection-latest>)
+    $<$<COMPILE_LANGUAGE:CXX>:${_cppref_reflection_flag}>)
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.25")
   target_compile_features(cppreflect_common INTERFACE cxx_std_26)
 else()
@@ -176,9 +161,9 @@ if(APPLE AND CPPREF_SDKROOT)
   target_compile_options(cppreflect_common INTERFACE -isysroot "${CPPREF_SDKROOT}")
   target_link_options(cppreflect_common INTERFACE -isysroot "${CPPREF_SDKROOT}")
 endif()
-if(EXISTS "${CPPREF_LLVM_ROOT}/lib/libc++.dylib")
+if(_cppref_libcxx_dir)
   target_link_options(cppreflect_common INTERFACE
-      -L "${CPPREF_LLVM_ROOT}/lib" "-Wl,-rpath,${CPPREF_LLVM_ROOT}/lib")
+      -L "${_cppref_libcxx_dir}" "-Wl,-rpath,${_cppref_libcxx_dir}")
 endif()
 
 function(cppreflect_library _name)
@@ -364,6 +349,9 @@ if(CPPREF_BUILD_TESTS)
   )
   FetchContent_MakeAvailable(yaml-cpp)
 
+  if(APPLE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    message(FATAL_ERROR "The macOS GLFW tests need Clang for Cocoa. Set CMAKE_C_COMPILER=clang.")
+  endif()
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -413,7 +401,7 @@ if(CPPREF_BUILD_TESTS)
     test/ui/test_reflection_widgets.cpp
     test/ui/scaffold/imgui_backend_glfw_opengl3.cpp
     "${CPPREF_IMGUI_ROOT}/imgui_demo.cpp"
-    "${CPPREF_IMGUI_ROOT}/backends/imgui_impl_glfw.cpp"
+    test/ui/scaffold/imgui_glfw_backend.cpp
     "${CPPREF_IMGUI_ROOT}/backends/imgui_impl_opengl3.cpp")
   target_link_libraries(ui_reflection PRIVATE cppreflect::ui glfw OpenGL::GL)
 

@@ -52,7 +52,7 @@ const char *impl_reflection_(E _value) {
     template for (constexpr std::meta::info e :
                   std::define_static_array(std::meta::enumerators_of(^^E))) {
         if (_value == [:e:]) {
-            return std::meta::display_string_of(e).data();
+            return std::meta::identifier_of(e).data();
         }
     }
     return "Unknown";
@@ -73,7 +73,7 @@ constexpr std::optional<E> impl_reflection_(std::string_view _str) {
 template <typename E>
     requires std::is_enum_v<E>
 consteval auto impl_reflection_enum_list_val() {
-    constexpr auto enumerators =
+    static constexpr auto enumerators =
         std::define_static_array(std::meta::enumerators_of(^^E));
     std::array<E, enumerators.size()> values;
     std::size_t index = 0;
@@ -86,7 +86,7 @@ consteval auto impl_reflection_enum_list_val() {
 template <typename E>
     requires std::is_enum_v<E>
 consteval auto impl_reflection_enum_list_str() {
-    constexpr auto enumerators =
+    static constexpr auto enumerators =
         std::define_static_array(std::meta::enumerators_of(^^E));
     std::array<std::string_view, enumerators.size()> values;
     std::size_t index = 0;
@@ -102,7 +102,7 @@ std::string impl_reflection_enum_bits_str(E _value) {
     std::string str;
     auto raw = static_cast<std::underlying_type_t<E>>(_value);
 
-    constexpr auto enumerators =
+    static constexpr auto enumerators =
         std::define_static_array(std::meta::enumerators_of(^^E));
     template for (constexpr std::meta::info e : enumerators) {
         auto bit = static_cast<std::underlying_type_t<E>>([:e:]);
