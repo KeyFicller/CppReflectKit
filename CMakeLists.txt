@@ -461,3 +461,10 @@ if(CPPREF_BUILD_TESTS)
   set_tests_properties(ui PROPERTIES DISABLED TRUE LABELS manual)
 
 endif()   # CPPREF_BUILD_TESTS
+
+if(CPPREF_IS_TOP_LEVEL AND TARGET cppreflect::mcp)
+  option(CPPREF_WITH_CHAT "Build the internal native chat example" OFF)
+  if(CPPREF_WITH_CHAT)
+    add_subdirectory(test/llm/scaffold/native_chat)
+  endif()
+endif()
