@@ -20,6 +20,55 @@ public:
     [[= mcp::tool{}]] int read() { return value_; }
 };
 
+struct Sum {
+    int value;
+};
+
+[[= js::doc{.text = js::str("Add two integers.")}]] Sum add(int a, int b) {
+    return {a + b};
+}
+
+std::string label(int value) {
+    if (value < 0)
+        throw std::invalid_argument("negative value");
+    return "item " + std::to_string(value);
+}
+
+TEST(NativeAgent, free_functions_use_reflected_parameters_and_results) {
+    llm::Toolset tools;
+    tools.add_function<^^add>("math");
+    const auto schema = tools.schemas().at(0).at("function");
+    EXPECT_EQ(schema.at("name"), "math__add");
+    EXPECT_EQ(schema.at("description"), "Add two integers.");
+    EXPECT_EQ(schema.at("parameters").at("properties").at("a").at("type"),
+              "integer");
+    auto result = tools.invoke(
+        {{"name", "math__add"}, {"arguments", R"({"a":3,"b":4})"}});
+    EXPECT_EQ(json::parse(result).at("value"), 7);
+    tools.add_function<^^label>();
+    auto call = [&](std::string args) {
+        return tools.invoke({{"name", "label"}, {"arguments", args}});
+    };
+    EXPECT_EQ(call(R"({"value":7})"), "item 7");
+    EXPECT_TRUE(json::parse(call(R"({"value":"seven"})")).contains("error"));
+    EXPECT_EQ(json::parse(call(R"({"value":-1})")).at("error"),
+              "negative value");
+}
+
+TEST(NativeAgent, functions_and_servers_share_one_tool_namespace) {
+    Counter counter;
+    llm::Toolset tools;
+    tools.add_function<^^add>("left");
+    EXPECT_THROW(tools.add_server("left", counter, {"read", "add"}),
+                 std::invalid_argument);
+    EXPECT_EQ(tools.schemas().size(), 1);
+    tools.add_server("right", counter, {"add"});
+    EXPECT_THROW(tools.add_function<^^add>("right"), std::invalid_argument);
+    EXPECT_THROW(tools.add_function<^^add>("bad prefix"),
+                 std::invalid_argument);
+    EXPECT_EQ(tools.schemas().size(), 2);
+}
+
 TEST(NativeAgent, same_method_on_two_servers_uses_the_selected_instance) {
     Counter left, right;
     llm::Toolset tools;

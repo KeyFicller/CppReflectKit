@@ -87,17 +87,70 @@ def chat_env(url, key=""):
     }
 
 
-def run_chat(url, *args, key="", dialog=None):
-    mode = ["查找文档"] if dialog is None else ["--interactive"]
+def run_cli(url, *args, key="", dialog=None):
     return subprocess.run(
-        [BINARY, *args, *mode],
-        input=dialog,
+        [BINARY, *args],
+        input=dialog or "",
         check=False,
         env=chat_env(url, key),
         capture_output=True,
         text=True,
         timeout=10,
     )
+
+
+def run_chat(url, *args, key="", dialog=None):
+    mode = "查找文档" if dialog is None else "--interactive"
+    return run_cli(url, *args, mode, key=key, dialog=dialog)
+
+
+def test_parser_separates_options_from_literal_questions():
+    with endpoint(completion("ok")) as (url, requests):
+        result = run_cli(url, "--system=用中文回答", "--", "--trace")
+    assert result.returncode == 0, result.stderr
+    assert requests[0][2]["messages"] == [
+        {"role": "system", "content": "用中文回答"},
+        {"role": "user", "content": "--trace"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--multi", "--no-tools"],
+        ["-i", "question"],
+        [""],
+        ["one", "two"],
+        ["--max-rounds", "0"],
+        ["--history-turns", "-1"],
+        ["--history-turns", "2.5"],
+        ["--system"],
+        ["--system", "--no-tools"],
+        ["--trace=yes"],
+        ["--unknown"],
+    ],
+)
+def test_parser_rejects_invalid_arguments_before_chat(args):
+    with endpoint() as (url, requests):
+        result = run_cli(url, *args, dialog="do not send\n")
+    assert result.returncode == 2 and result.stderr
+    assert not requests
+
+
+def test_help_without_credentials_and_interactive_help_share_usage():
+    result = subprocess.run(
+        [BINARY, "--help"],
+        env={"DEEPSEEK_API_KEY": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    assert result.returncode == 0 and "--system" in result.stdout
+    with endpoint() as (url, requests):
+        session = run_cli(url, "-i", dialog="/help\n/exit\n")
+    assert session.returncode == 0 and result.stdout.strip() in session.stderr
+    assert not requests
 
 
 def test_native_chat_replays_multiple_rounds_and_real_tool_results():
@@ -259,6 +312,8 @@ def test_reset_and_pruning_preserve_complete_turns_and_system_prompt():
     assert result.returncode == 0, result.stderr
     assert len(requests) == 5
     system = {"role": "system", "content": "助手"}
+    for _, _, body in requests:
+        assert body["messages"][0] == system and body["messages"].count(system) == 1
     assert requests[3][2]["messages"] == [
         system,
         {"role": "user", "content": "B"},
@@ -288,9 +343,19 @@ def test_multi_server_routes_local_calls_and_rejects_unqualified_name():
         "type": "function",
         "function": {"name": "math__add", "arguments": '{"a": 7, "b": 5}'},
     }
+    product = {
+        "id": "product",
+        "type": "function",
+        "function": {"name": "math__multiply", "arguments": '{"a": 7, "b": 5}'},
+    }
     with endpoint(
         completion(
-            calls=[calc, search("doc", name="docs__search_documents"), search("hidden")]
+            calls=[
+                calc,
+                product,
+                search("doc", name="docs__search_documents"),
+                search("hidden"),
+            ]
         ),
         completion("ok"),
     ) as (url, requests):
@@ -298,16 +363,17 @@ def test_multi_server_routes_local_calls_and_rejects_unqualified_name():
     assert result.returncode == 0, result.stderr
     assert [
         line for line in result.stderr.splitlines() if line.startswith("tool=")
-    ] == ["tool=math__add", "tool=docs__search_documents"]
-    names = {t["function"]["name"] for t in requests[0][2]["tools"]}
-    assert {"docs__search_documents", "math__add"} <= names
-    assert "search_documents" not in names and "docs__sleep_for" not in names
+    ] == ["tool=math__add", "tool=math__multiply", "tool=docs__search_documents"]
+    tools = {t["function"]["name"]: t["function"] for t in requests[0][2]["tools"]}
+    assert tools.keys() == {"docs__search_documents", "math__add", "math__multiply"}
+    assert tools["math__multiply"]["description"]
     results = {
         m["tool_call_id"]: json.loads(m["content"])
         for m in requests[-1][2]["messages"]
         if m["role"] == "tool"
     }
     assert results["sum"] == 12
+    assert results["product"] == 35
     assert len(results["doc"]["hits"]) == 1
     assert "error" in results["hidden"]
 

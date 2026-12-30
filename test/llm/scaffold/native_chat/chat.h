@@ -23,6 +23,7 @@ struct ChatOptions {
     std::string endpoint = "https://api.deepseek.com/chat/completions";
     std::string model = "deepseek-flash";
     std::string api_key;
+    /// Sent first on every request when set. Preserved by reset().
     std::string system_prompt;
     std::size_t history_turns = 12;
     std::size_t max_rounds = 6;
