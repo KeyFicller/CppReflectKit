@@ -1,0 +1,21 @@
+find_package(CURL 7.63 REQUIRED)
+add_library(native_chat_runtime INTERFACE)
+target_link_libraries(native_chat_runtime INTERFACE cppreflect::mcp)
+if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   AND CURL_INCLUDE_DIR STREQUAL "${CPPREF_SDKROOT}/usr/include")
+  target_link_libraries(native_chat_runtime INTERFACE "$<LINK_ONLY:CURL::libcurl>")
+else()
+  target_link_libraries(native_chat_runtime INTERFACE CURL::libcurl)
+endif()
+
+add_executable(native_chat main.cpp ../mcp_server.cpp)
+set_target_properties(native_chat PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_include_directories(native_chat PRIVATE ..)
+target_compile_definitions(native_chat PRIVATE CPPREF_CORPUS_ROOT="${CMAKE_SOURCE_DIR}")
+target_link_libraries(native_chat PRIVATE native_chat_runtime)
+
+if(CPPREF_BUILD_TESTS)
+  add_executable(native_agent_tests test_agent.cpp)
+  target_link_libraries(native_agent_tests PRIVATE native_chat_runtime GTest::gtest_main)
+  gtest_discover_tests(native_agent_tests DISCOVERY_MODE PRE_TEST)
+endif()
